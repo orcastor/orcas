@@ -163,7 +163,7 @@ func (l *listener) OnData(c core.Ctx, h core.Handler, dp *dataPkger, buf []byte)
 	return l.once, nil
 }
 
-func (l *listener) OnFinish(c core.Ctx, h core.Handler) error {
+func (l *listener) OnFinish() {
 	if l.action&XXH3_SHA256 != 0 {
 		// Calculate XXH3 and SHA-256
 		l.d.XXH3 = int64(l.xxh3Hash.Sum64())
@@ -173,26 +173,10 @@ func (l *listener) OnFinish(c core.Ctx, h core.Handler) error {
 		l.d.SHA256_2 = int64(binary.BigEndian.Uint64(sha256Sum[16:24]))
 		l.d.SHA256_3 = int64(binary.BigEndian.Uint64(sha256Sum[24:32]))
 	}
-	// Note: Now each chunk is immediately processed and uploaded in OnData, no need to handle residual data here
-	// If compression produced residual data (theoretically shouldn't, because each chunk is independently compressed), handle here
-	if l.cmprBuf.Len() > 0 {
-		// Encrypt residual data (if enabled)
-		encodedBuf, err := core.EncryptData(l.cmprBuf.Bytes(), l.d.Kind, l.cfg.EndecKey)
-		if err != nil {
-			return err
-		}
-		if l.d.ID, err = h.PutData(c, l.bktID, l.d.ID, l.sn, encodedBuf); err != nil {
-			fmt.Println(runtime.Caller(0))
-			fmt.Println(err)
-			return err
-		}
-		l.d.Size += int64(len(encodedBuf))
-	}
 	// If neither compressed nor encrypted, use original data's XXH3 and size
 	if l.d.Kind&core.DATA_CMPR_MASK == 0 && l.d.Kind&core.DATA_ENDEC_MASK == 0 {
 		l.d.Size = l.d.OrigSize
 	}
-	return nil
 }
 
 func (osi *OrcasSDKImpl) readFile(c core.Ctx, path string, dp *dataPkger, l *listener) error {
@@ -217,8 +201,8 @@ func (osi *OrcasSDKImpl) readFile(c core.Ctx, path string, dp *dataPkger, l *lis
 	if err != io.EOF {
 		return err
 	}
-	err = l.OnFinish(c, osi.h)
-	return err
+	l.OnFinish()
+	return nil
 }
 
 func (osi *OrcasSDKImpl) putOne(c core.Ctx, bktID int64, o *core.ObjectInfo) (int64, error) {
